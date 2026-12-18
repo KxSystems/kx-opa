@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bloomberg entitlements, from model to decision</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+
+    --ground: #f7f6f2;
+    --panel: #ffffff;
+    --ink: #1d2127;
+    --ink-muted: #5d646d;
+    --structure: #0f5c63;
+    --structure-soft: #d9ece9;
+    --allow: #a1650f;
+    --allow-soft: #f3e6d2;
+    --deny: #9c3f2e;
+    --deny-soft: #f4e2dd;
+    --hairline: #ddd9cf;
+    --mono-bg: #eeece5;
+    --code-ink: #2a2f24;
+    --code-key: #0f5c63;
+    --code-str: #a1650f;
+    --shadow: 0 1px 2px rgba(30, 24, 10, 0.06), 0 8px 24px rgba(30, 24, 10, 0.05);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #14171b;
+      --panel: #1b1f24;
+      --ink: #e9e7e1;
+      --ink-muted: #9aa0a3;
+      --structure: #4fb3ac;
+      --structure-soft: #1c3230;
+      --allow: #d9a44e;
+      --allow-soft: #33291b;
+      --deny: #d98a76;
+      --deny-soft: #362320;
+      --hairline: #2c3137;
+      --mono-bg: #20252b;
+      --code-ink: #dcd8cd;
+      --code-key: #6fc9c2;
+      --code-str: #d9a44e;
+      --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 8px 24px rgba(0,0,0,0.35);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #14171b;
+    --panel: #1b1f24;
+    --ink: #e9e7e1;
+    --ink-muted: #9aa0a3;
+    --structure: #4fb3ac;
+    --structure-soft: #1c3230;
+    --allow: #d9a44e;
+    --allow-soft: #33291b;
+    --deny: #d98a76;
+    --deny-soft: #362320;
+    --hairline: #2c3137;
+    --mono-bg: #20252b;
+    --code-ink: #dcd8cd;
+    --code-key: #6fc9c2;
+    --code-str: #d9a44e;
+    --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 8px 24px rgba(0,0,0,0.35);
+  }
+
+  * { box-sizing: border-box; }
+  img { max-width: 100%; }
+  [hidden] { display: none !important; }
+
+  html, body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+    text-rendering: optimizeLegibility;
+  }
+
+  .mono, code, pre, .eyebrow, .kv dt, table.eids code {
+    font-family: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+  }
+  /* an inline code span can be one long identifier with no space or hyphen to wrap at
+     (a rule name, a rego package path) — let it break rather than widen the whole page */
+  code { overflow-wrap: anywhere; word-break: break-word; }
+
+  a { color: var(--structure); text-decoration-thickness: 1px; }
+  a:hover { text-decoration-style: wavy; }
+
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: clamp(20px, 4vw, 48px) 20px 96px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  header.hero {
+    border-bottom: 1px solid var(--hairline);
+    padding-bottom: 28px;
+    margin-bottom: 8px;
+  }
+  .eyebrow {
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    font-size: 0.72rem;
+    color: var(--structure);
+    font-weight: 600;
+  }
+  h1 {
+    font-size: clamp(1.7rem, 4vw, 2.5rem);
+    line-height: 1.15;
+    margin: 0.4em 0 0.3em;
+    text-wrap: balance;
+    letter-spacing: -0.01em;
+  }
+  .hero p.lede {
+    max-width: 62ch;
+    color: var(--ink-muted);
+    font-size: 1.05rem;
+    margin: 0;
+  }
+  .hero .query {
+    display: inline-block;
+    margin-top: 14px;
+    background: var(--mono-bg);
+    color: var(--code-key);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    border: 1px solid var(--hairline);
+  }
+
+  .layout {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 48px;
+    align-items: start;
+    margin-top: 32px;
+  }
+  nav.toc {
+    position: sticky;
+    top: calc(env(safe-area-inset-top, 0px) + 24px);
+    font-size: 0.85rem;
+  }
+  nav.toc ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border-left: 2px solid var(--hairline);
+  }
+  nav.toc li { margin: 0; }
+  nav.toc a {
+    display: block;
+    padding: 6px 14px;
+    color: var(--ink-muted);
+    text-decoration: none;
+    border-left: 2px solid transparent;
+    margin-left: -2px;
+  }
+  nav.toc a:hover { color: var(--ink); border-left-color: var(--structure); }
+
+  main { min-width: 0; }
+  section { margin: 0 0 56px; }
+  section h2 {
+    font-size: 1.5rem;
+    margin: 0 0 0.6em;
+    letter-spacing: -0.005em;
+  }
+  section h2 .n {
+    color: var(--structure);
+    font-family: ui-monospace, "SF Mono", monospace;
+    font-weight: 500;
+    font-size: 0.75em;
+    margin-right: 0.5em;
+  }
+  section h3 { font-size: 1.1rem; margin: 1.6em 0 0.5em; }
+  section > p, section > ul, section > ol { max-width: 68ch; }
+  p { margin: 0 0 1em; }
+  ul, ol { padding-left: 1.3em; }
+  li { margin-bottom: 0.4em; }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--hairline);
+    border-radius: 10px;
+    box-shadow: var(--shadow);
+    padding: 20px 24px;
+    margin: 1.2em 0;
+    max-width: 68ch;
+  }
+  .panel.wide { max-width: 100%; }
+
+  .scroll-x { overflow-x: auto; }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.92rem;
+  }
+  table caption {
+    text-align: left;
+    color: var(--ink-muted);
+    font-size: 0.8rem;
+    margin-bottom: 6px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  th:first-child, td:first-child { white-space: nowrap; }
+  th { color: var(--ink-muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  tr:last-child td { border-bottom: none; }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: 999px;
+  }
+  .badge.allow { background: var(--allow-soft); color: var(--allow); }
+  .badge.deny { background: var(--deny-soft); color: var(--deny); }
+  .badge::before { content: "●"; font-size: 0.6rem; }
+
+  pre.code {
+    background: var(--mono-bg);
+    color: var(--code-ink);
+    border-radius: 8px;
+    padding: 16px 18px;
+    font-size: 0.84rem;
+    line-height: 1.55;
+    overflow-x: auto;
+    border: 1px solid var(--hairline);
+  }
+  pre.code .k { color: var(--code-key); }
+  pre.code .s { color: var(--code-str); }
+  pre.code .c { color: var(--ink-muted); font-style: italic; }
+  /* the annotated layout's code column is narrower than the wide panels', so it wraps
+     instead of relying on a horizontal scrollbar a reader might never notice */
+  .annotated pre.code { white-space: pre-wrap; word-break: break-word; overflow-x: visible; }
+
+  .annotated {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    gap: 20px;
+    align-items: start;
+    margin: 1.4em 0;
+    max-width: 100%;
+  }
+  .annotated .note {
+    font-size: 0.92rem;
+    color: var(--ink-muted);
+    padding-top: 4px;
+  }
+  .annotated .note strong { color: var(--ink); }
+  @media (max-width: 800px) {
+    .annotated { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  .flow-caption { color: var(--ink-muted); font-size: 0.85rem; margin-top: 10px; }
+
+  .kv {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 16px;
+    font-size: 0.92rem;
+  }
+  .kv dt { color: var(--ink-muted); }
+  .kv dd { margin: 0; }
+
+  .divider {
+    height: 1px;
+    background: var(--hairline);
+    margin: 3em 0;
+    border: none;
+  }
+
+  footer {
+    border-top: 1px solid var(--hairline);
+    margin-top: 40px;
+    padding-top: 24px;
+    color: var(--ink-muted);
+    font-size: 0.88rem;
+  }
+  footer a { margin-right: 18px; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+    nav.toc {
+      position: static;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      border-bottom: 1px solid var(--hairline);
+      padding-bottom: 16px;
+    }
+    nav.toc ol { display: flex; flex-wrap: wrap; gap: 6px; border-left: none; width: 100%; }
+    nav.toc a {
+      border: 1px solid var(--hairline);
+      border-left: 1px solid var(--hairline);
+      border-radius: 999px;
+      padding: 5px 12px;
+      margin-left: 0;
+    }
+  }
+
+  @media print {
+    nav.toc { display: none; }
+    .layout { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="hero">
+    <div class="eyebrow">Policy use-case explainer · kx.entitlements.bloomberg</div>
+    <h1>Bloomberg B-PIPE entitlements, from model to decision</h1>
+    <p class="lede">
+      Bloomberg entitles EIDs to users. This pack takes that one idea and re-expresses it as Rego,
+      over the live snapshot a B-PIPE feed handler already publishes — so a decision that used to
+      mean a BLPAPI call becomes an in-process lookup.
+    </p>
+    <code class="query">data.kx.entitlements.bloomberg.decision</code>
+  </header>
+
+  <section id="architecture" style="margin: 28px 0 40px;">
+    <div class="panel wide scroll-x">
+      <img src="bloomberg-architecture.drawio.png" alt="Architecture diagram: Bloomberg B-PIPE feeds two separate feed handlers. The market-data feed handler writes rows into an HDB, each row carrying one Bloomberg EID in a long eid column taken from the feed's EID_DATA. The entitlements feed handler pushes its USERSENTITLEMENTS snapshot into the live document data.kx.entitlements.bloomberg.users via setData. Inside the host application, one q process, a client request reaches the host query, which calls scope[action; resource; ctx] on kx.opa.auth; kx.opa.auth calls decide on kx.opa.core, which evaluates the Bloomberg policy.rego against the live document. The returned eids obligation goes back to the host query, which reads only the HDB rows whose eid is in the granted set. kx.opa.auth and kx.opa.core sit inside the host box because they are peer modules loaded into that process, not a separate service." style="width:100%; height:auto; max-width:940px; display:block; margin:0 auto;">
+    </div>
+    <p class="flow-caption">
+      The whole system in one picture. Two feed handlers sit off the same B-PIPE connection: one
+      writes market data into an HDB, labelling every row with the EID that entitles it, and the
+      other keeps the live entitlements document current. Those row EIDs are what make
+      enforcement possible: the decision answers with a set of EIDs, and the host query keeps only
+      the rows that carry one of them. The decision itself happens in-process against the live
+      document, so neither half adds a network hop. The rest of this page is what happens inside
+      the host box.
+    </p>
+  </section>
+
+  <div class="layout">
+    <nav class="toc" aria-label="Sections">
+      <ol>
+        <li><a href="#model">1. The model</a></li>
+        <li><a href="#two-shapes">2. Two shapes, one rule set</a></li>
+        <li><a href="#flow">3. The decision flow</a></li>
+        <li><a href="#rules">4. The rules, walked</a></li>
+        <li><a href="#worked">5. A worked decision</a></li>
+        <li><a href="#boundaries">6. What it doesn't decide</a></li>
+        <li><a href="#testing">7. Testing</a></li>
+        <li><a href="#next">8. Where next</a></li>
+      </ol>
+    </nav>
+
+    <main>
+
+      <section id="model">
+        <h2><span class="n">1</span>The model, in Bloomberg's own terms</h2>
+        <p>
+          Bloomberg's own entitlement API is small. A caller asks
+          <code>Identity.hasEntitlements(service, eids)</code> and gets back one boolean — every EID
+          in the request has to be present, or the whole call is refused.
+          <code>Identity.getFailedEntitlements()</code> is the diagnostic half: it names which EIDs
+          were missing, after the fact.
+        </p>
+        <p>
+          An EID is a numeric entitlement ID, and it can mean something as coarse as a whole exchange
+          feed or as narrow as one field on it. The pack's own data document keeps a small catalogue
+          of the ones it uses as worked examples:
+        </p>
+        <div class="panel wide scroll-x">
+          <table>
+            <caption>From <code>data.json</code>'s <code>_eid_catalogue</code></caption>
+            <thead><tr><th>EID</th><th>What it entitles</th></tr></thead>
+            <tbody>
+              <tr><td><code>14005</code></td><td>NASDAQ Level 1</td></tr>
+              <tr><td><code>14006</code></td><td>NASDAQ Level 2 — a separate EID from the same source</td></tr>
+              <tr><td><code>39491</code></td><td>NYSE TAQ — service level</td></tr>
+              <tr><td><code>39492</code></td><td>NYSE TAQ — field level, BID/ASK depth (field-level granularity is an EID, not a separate predicate engine)</td></tr>
+              <tr><td><code>55001</code></td><td>OPRA Composite (synthetic, for this fixture)</td></tr>
+              <tr><td><code>70123</code></td><td>Reference data — issuer master, non-realtime</td></tr>
+              <tr><td><code>61234</code></td><td><strong>Real-Time</strong> — a hypothetical venue's live stream (synthetic pair, added for the note below)</td></tr>
+              <tr><td><code>61235</code></td><td><strong>Delayed</strong> — the same venue's delayed stream (synthetic pair, paired with <code>61234</code>)</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="note">
+          <strong>Real-time and delayed are Bloomberg's own terms</strong> for a third kind of EID
+          split — separate from depth (Level 1/2, above) and separate from field granularity
+          (service/field, above). Many venues entitle their real-time stream and their delayed stream
+          as two distinct EIDs on the same underlying feed — Bloomberg's Desktop and Server APIs
+          automatically fall back to the delayed stream when a caller isn't permissioned for the
+          real-time one — and <code>61234</code>/<code>61235</code> stand in for that pair here. This
+          matters for the row-labelling model below even when real-time and delayed rows for the
+          <em>same instrument</em> land in <strong>one</strong> table rather than two, which is
+          entirely possible, not just a corner case: nothing changes, because each row still carries
+          exactly <strong>one</strong> EID, whichever stream produced it, so a subscriber holding only
+          <code>61235</code> sees the delayed rows and none of the <code>61234</code> ones, with no
+          extra logic. What would <em>not</em> work is a single row trying to represent both variants,
+          or a symbol-keyed mapping collapsing the pair into one entry — either would lose the exact
+          distinction the two EIDs exist to make.
+        </div>
+        <p>
+          What this pack decides against isn't Bloomberg's own entitlement store — it's the
+          <code>USERSENTITLEMENTS</code> snapshot the standalone B-PIPE feed handler publishes, and
+          keeps current, as one table. The pack's data document mirrors that table's shape almost
+          exactly:
+        </p>
+        <div class="annotated">
+          <pre class="code"><span class="c">// data.kx.entitlements.bloomberg.users.alice</span>
+{
+  <span class="k">"userID"</span>: <span class="s">"\\KX\\USER1"</span>,
+  <span class="k">"permissionedEIDs"</span>: [
+    14005, 14006, 39491,
+    39492, 70123
+  ],
+  <span class="k">"valid"</span>: true,
+  <span class="k">"IP"</span>: <span class="s">"172.17.0.6"</span>,
+  <span class="k">"received"</span>: <span class="s">"2026-09-08T10:33:…Z"</span>
+}</pre>
+          <div class="note">
+            One row per user, keyed by the <strong>KDB-X subject</strong> rather than Bloomberg's own
+            <code>userID</code> — the host applies its own <code>sub → userID</code> map on the way
+            in, so the pack does one hash lookup and never scans. <code>userID</code> rides along
+            purely for audit and for a refusal's reason text.
+          </div>
+        </div>
+        <p>
+          Three things about this model are worth stating plainly before any rule is shown, because
+          each one shapes a rule later on.
+        </p>
+        <ul>
+          <li>
+            <strong>There is no service gate.</strong> The FH's snapshot carries no service column,
+            so the pack doesn't gate on one — a host that provisions services separately gates the
+            call itself (its own <code>//blp/…</code> subscription fails), not the row. What's
+            implemented is the simplest model that's faithful to what the snapshot actually contains:
+            allowed if and only if <code>valid</code> is true and every requested EID is in
+            <code>permissionedEIDs</code>.
+          </li>
+          <li>
+            <strong><code>valid</code> is a gate in its own right.</strong> It isn't implied by
+            holding EIDs — the feed handler publishes rows carrying real EIDs and
+            <code>valid: false</code> while a user's entitlements are mid-recheck. User
+            <code>erin</code> in the fixture is exactly that case, and every decision rule below
+            conjoins <code>valid</code> for precisely this reason.
+          </li>
+          <li>
+            <strong><code>IP</code> is carried and decided on by nothing.</strong> It travels only so
+            an audit record can name the address an entitlement was issued against. A test flips
+            <code>IP</code> on every user and asserts the decision is byte-identical — so a future
+            rule can't quietly start reading it without that test catching it.
+          </li>
+        </ul>
+        <p>
+          <strong><code>data.json</code> is generated — nobody hand-edits it.</strong> What's
+          committed is the last-known-good starting point; a running host replaces the
+          <code>users</code> subtree with <code>.kx.opa.core.setData</code> on the feed handler's own
+          update callback, and the prepared query sees it on its very next decision.
+        </p>
+      </section>
+
+      <section id="two-shapes">
+        <h2><span class="n">2</span>Two shapes, one rule set</h2>
+        <p>
+          The pack answers two different questions, and it's worth being clear they're not two
+          policies — they're the same three helpers (<code>granted_eids</code>,
+          <code>requested_eids</code>, <code>permitted_eid_list</code>) read two ways.
+        </p>
+        <div class="annotated">
+          <div class="panel">
+            <div class="eyebrow" style="margin-bottom:8px">a — the per-request gate</div>
+            <p style="margin:0">
+              <code>allow</code>, <code>has_entitlements</code>, <code>failed_entitlements</code>.
+              BLPAPI-faithful: all requested EIDs must hold, so a partially entitled request is a
+              plain boolean deny, and <code>failed_entitlements</code> names what was missing —
+              mirroring <code>getFailedEntitlements</code> exactly.
+            </p>
+          </div>
+          <div class="panel">
+            <div class="eyebrow" style="margin-bottom:8px">b — the seam's narrowing</div>
+            <p style="margin:0">
+              <code>decision</code>, the envelope <code>kx.opa.auth.policy</code> installs. Same set
+              arithmetic, delivered as an obligation instead of a refusal: <code>allow</code> answers
+              the subject-level question, and the declared axes come back narrowed to the
+              permissioned subset rather than refused outright.
+            </p>
+          </div>
+        </div>
+        <p>
+          The two never disagree about a single row — an empty narrowing reads as "allowed, nothing,"
+          the same zero rows a boolean deny would produce. They disagree only on whether a
+          <em>partial</em> answer is a refusal or a subset, which is exactly the distinction a
+          narrowing engine exists to add.
+        </p>
+        <div class="note">
+          <strong>The host supplies the row-to-entitlement link.</strong> The canonical direct-EID
+          integration assumes every protected table row carries exactly one Bloomberg EID — the FH's
+          own delivery shape (<code>EID_DATA</code>/<code>eidData</code>, checked via
+          <code>hasEntitlements</code>) — as a long <code>eid</code> column by default. The policy
+          never examines the table and cannot infer that label. The host must use the same requested
+          EID set in the query predicate and the declared <code>eids</code> axis, then apply the
+          returned obligation to that column with <code>apply.list</code>. Unlabelled rows are
+          outside this example's security contract. This holds even when a venue's real-time and
+          delayed rows share one table rather than two (§1) — each row still carries exactly one EID,
+          the one for whichever stream produced it, so nothing here needs to change.
+        </div>
+      </section>
+
+      <section id="flow">
+        <h2><span class="n">3</span>The decision flow</h2>
+        <p>
+          Everything downstream of the subject lookup runs off one axis — <code>eids</code> — that
+          only ever narrows, never widens, what the caller declared.
+        </p>
+        <div class="panel wide scroll-x">
+          <svg viewBox="0 0 980 460" role="img" aria-labelledby="flow-title" style="width:100%; height:auto; max-width:940px; display:block; margin:0 auto;">
+            <title id="flow-title">Decision flow for the Bloomberg entitlements pack</title>
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="var(--ink-muted)"></path>
+              </marker>
+            </defs>
+            <style>
+              .box { fill: var(--panel); stroke: var(--hairline); stroke-width: 1.4; rx: 8; }
+              .box.hub { stroke: var(--structure); stroke-width: 1.8; }
+              .box.allow { fill: var(--allow-soft); stroke: var(--allow); }
+              .box.deny { fill: var(--deny-soft); stroke: var(--deny); }
+              .lbl { font: 600 13px ui-monospace, "SF Mono", monospace; fill: var(--ink); }
+              .sub { font: 11px -apple-system, sans-serif; fill: var(--ink-muted); }
+              .edge { stroke: var(--ink-muted); stroke-width: 1.4; fill: none; marker-end: url(#arrow); }
+            </style>
+
+            <rect class="box hub" x="30" y="20" width="200" height="56" rx="8"></rect>
+            <text class="lbl" x="130" y="44" text-anchor="middle">input</text>
+            <text class="sub" x="130" y="62" text-anchor="middle">subject.sub, ctx.eids</text>
+
+            <path class="edge" d="M130,76 L130,110"></path>
+            <rect class="box" x="30" y="110" width="200" height="56" rx="8"></rect>
+            <text class="lbl" x="130" y="134" text-anchor="middle">subject lookup</text>
+            <text class="sub" x="130" y="152" text-anchor="middle">users[subject_key]</text>
+
+            <path class="edge" d="M130,166 L130,200"></path>
+            <rect class="box" x="30" y="200" width="200" height="64" rx="8"></rect>
+            <text class="lbl" x="130" y="224" text-anchor="middle">known ∧ valid?</text>
+            <text class="sub" x="130" y="242" text-anchor="middle">subject_known</text>
+            <text class="sub" x="130" y="256" text-anchor="middle">subject_valid</text>
+
+            <path class="edge" d="M30,232 L-10,232" transform="translate(15,0)"></path>
+            <path class="edge" d="M130,264 L130,300 L330,300" transform="translate(-100,0)"></path>
+
+            <rect class="box deny" x="30" y="310" width="200" height="56" rx="8"></rect>
+            <text class="lbl" x="130" y="334" text-anchor="middle">refuse</text>
+            <text class="sub" x="130" y="352" text-anchor="middle">reasons names why</text>
+
+            <path class="edge" d="M230,232 L340,232"></path>
+            <rect class="box hub" x="350" y="200" width="220" height="64" rx="8"></rect>
+            <text class="lbl" x="460" y="224" text-anchor="middle">scope_allow</text>
+            <text class="sub" x="460" y="242" text-anchor="middle">no eids declared</text>
+            <text class="sub" x="460" y="256" text-anchor="middle">→ needs contains "eids"</text>
+
+            <path class="edge" d="M570,220 L620,180"></path>
+            <rect class="box" x="630" y="140" width="220" height="60" rx="8"></rect>
+            <text class="lbl" x="740" y="163" text-anchor="middle">narrow eids</text>
+            <text class="sub" x="740" y="181" text-anchor="middle">requested ∩ permissioned</text>
+
+            <path class="edge" d="M740,200 L740,340"></path>
+            <rect class="box allow" x="630" y="340" width="220" height="56" rx="8"></rect>
+            <text class="lbl" x="740" y="364" text-anchor="middle">allow, narrowed</text>
+            <text class="sub" x="740" y="382" text-anchor="middle">strict subset → obligations</text>
+          </svg>
+          <p class="flow-caption">
+            Every path through the diagram either ends in a named refusal, an allow carrying a
+            narrowing obligation, or — off the <code>scope_allow</code> hub, when <code>eids</code>
+            was not declared — an allow that asks for it via <code>needs</code> instead of guessing.
+          </p>
+        </div>
+      </section>
+
+      <section id="rules">
+        <h2><span class="n">4</span>The rules, walked</h2>
+
+        <h3>The subject, one lookup</h3>
+        <div class="annotated">
+          <pre class="code"><span class="k">subject_key</span> := object.get(input, [<span class="s">"subject"</span>, <span class="s">"sub"</span>], object.get(input, <span class="s">"user_id"</span>, <span class="s">""</span>))
+
+<span class="k">record</span> := data.kx.entitlements.bloomberg.users[subject_key]
+
+<span class="k">default subject_known</span> := false
+<span class="k">subject_known</span> if record</pre>
+          <div class="note">
+            <strong>object.get</strong> with a fallback path keeps this total — an unknown subject
+            resolves to the empty string key rather than an undefined lookup, which is what lets
+            <code>default subject_known := false</code> actually mean something instead of the rule
+            just never firing.
+          </div>
+        </div>
+
+        <h3>The per-request gate, all-must-hold</h3>
+        <div class="annotated">
+          <pre class="code"><span class="k">granted_eids</span> := {eid |
+	<span class="c">some eid in object.get(</span>...<span class="c">, "permissionedEIDs", [])</span>
+}
+
+<span class="k">default has_entitlements</span> := false
+<span class="k">has_entitlements</span> if count(requested_eids - granted_eids) == 0</pre>
+          <div class="note">
+            <code>count(A - B) == 0</code> is the idiomatic Rego spelling of "A is a subset of B."
+            Both the .NET and Python <code>Identity</code> docs agree
+            <code>hasEntitlements</code> returns true only when every requested EID is present — this
+            is that check, over sets instead of Bloomberg's own in-memory structure.
+          </div>
+        </div>
+
+        <h3>Only a strict subset is an obligation</h3>
+        <div class="annotated">
+          <pre class="code"><span class="k">default eids_obl</span> := {}
+
+<span class="k">eids_obl</span> := {<span class="s">"eids"</span>: permitted_eid_list} if {
+	scope_allow
+	eids_declared
+	permitted_eid_list != requested_eid_list
+}</pre>
+          <div class="note">
+            A caller who's entitled to everything they asked for gets back <em>no</em> obligation for
+            that axis at all — not an obligation that happens to equal the request. The
+            <code>!=</code> guard is what keeps "allowed, with conditions" from meaning "allowed" with
+            a narrowing that narrowed nothing.
+          </div>
+        </div>
+
+        <h3>Asking, rather than guessing</h3>
+        <div class="annotated">
+          <pre class="code"><span class="k">needs contains</span> <span class="s">"eids"</span> if {
+	scope_allow
+	not eids_declared
+}</pre>
+          <div class="note">
+            Without this, a request that declares nothing would fall through to an unconditional
+            allow — a silent fail-open on a vacuously empty request. <code>needs</code> turns that
+            into an explicit ask instead: declare the axis, and the pack can narrow it; declare
+            nothing, and it tells you so rather than guessing what you meant.
+          </div>
+        </div>
+      </section>
+
+
+      <section id="worked">
+        <h2><span class="n">5</span>A worked decision, end to end</h2>
+        <p>
+          <code>bob</code> holds <code>[14005, 39491, 70123]</code> and is <code>valid</code>. He asks
+          for four EIDs, two of which he doesn't hold:
+        </p>
+        <div class="panel wide scroll-x">
+          <pre class="code">$ opa eval --bundle public/policies/bloomberg \
+    --input bob.json 'data.kx.entitlements.bloomberg.decision'
+
+<span class="c">// bob.json</span>
+{ <span class="k">"subject"</span>: {<span class="k">"sub"</span>: <span class="s">"bob"</span>}, <span class="k">"ctx"</span>: {<span class="k">"eids"</span>: [14005, 14006, 39491, 55001]} }
+
+<span class="c">// the envelope that comes back</span>
+{
+  <span class="k">"allow"</span>: true,
+  <span class="k">"needs"</span>: [],
+  <span class="k">"obligations"</span>: { <span class="k">"eids"</span>: [14005, 39491] },
+  <span class="k">"reasons"</span>: [
+    <span class="s">"eids narrowed to the permissioned subset [14005, 39491]"</span>,
+    <span class="s">"failed_entitlements [14006, 55001]"</span>
+  ]
+}</pre>
+        </div>
+        <p>
+          On the q side, <code>kx.opa.auth</code> turns that <code>eids</code> obligation into a
+          narrowing over the host-labelled table — <code>apply.list[`eids;...]</code> keeps only the
+          rows whose long <code>eid</code> column is in <code>[14005, 39491]</code>, dropping the two
+          bob was never entitled to see in the first place. The request still ran; it just came back
+          smaller than it was asked.
+        </p>
+
+        <h3>Two ways the answer changes</h3>
+        <div class="annotated">
+          <div class="panel">
+            <span class="badge deny">refused</span>
+            <p style="margin:10px 0 0">
+              <code>erin</code> holds EID <code>14005</code> outright — but her row carries
+              <code>valid: false</code>. Asking for just that one EID still refuses, in full, with
+              the reason naming why:
+            </p>
+            <pre class="code" style="margin-top:10px">{ "allow": false, "obligations": {},
+  "reasons": ["B-PIPE entitlements are not
+    valid for erin (userID \\KX\USER5)
+    as of 2026-09-08T10:33:33…Z"] }</pre>
+          </div>
+          <div class="panel">
+            <span class="badge allow">allowed, no obligation</span>
+            <p style="margin:10px 0 0">
+              <code>alice</code> asks for exactly the EIDs she holds. <code>allow</code> is true and
+              <code>obligations</code> comes back empty — the reason still narrates what was
+              computed, but there's nothing to narrow, so there's nothing to hand back as a
+              condition:
+            </p>
+            <pre class="code" style="margin-top:10px">{ "allow": true, "obligations": {},
+  "reasons": ["eids narrowed to the
+    permissioned subset
+    [14005, 14006, 39491]"] }</pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="boundaries">
+        <h2><span class="n">6</span>What this pack deliberately doesn't decide</h2>
+        <ul>
+          <li>
+            <strong>No service gate.</strong> Covered above — the snapshot has no service column, so
+            the call itself is where a real deployment would enforce one.
+          </li>
+          <li>
+            <strong>No resource identity.</strong> <code>input.resources</code> is whatever the
+            host's own resource map produced. Bloomberg's snapshot says nothing about tables or data
+            roots — the subject's EID set is the whole of the entitlement, and which roots a subject
+            may touch at all is a separate capability layer's question, decided before this pack ever
+            runs.
+          </li>
+          <li>
+            <strong><code>IP</code>, decided on by nothing.</strong> As above — carried purely for
+            audit, and pinned there by a test that flips it on every user and checks the decision
+            doesn't move.
+          </li>
+        </ul>
+      </section>
+
+      <section id="testing">
+        <h2><span class="n">7</span>How it's tested</h2>
+        <div class="panel wide scroll-x">
+          <pre class="code">$ opa test --bundle public/policies/bloomberg
+PASS: 24/24</pre>
+        </div>
+        <p>
+          Most tests scope a small fixture in with <code>with data... as ...</code>, so a test's
+          intent doesn't depend on the shipped document staying a particular shape. A handful
+          deliberately use no <code>with</code> at all — reading <code>data.json</code> directly, so
+          the pack and its own committed document can't quietly drift apart. One of those,
+          <code>test_per_request_shape_still_answers_off_the_shipped_document</code>, drives the pack
+          with the older <code>{user_id, requested_eids}</code> shape and a <code>service</code>
+          field the pack ignores, against real rows in the shipped file.
+        </p>
+      </section>
+
+      <hr class="divider">
+
+      <section id="next" style="margin-bottom:0">
+        <h2><span class="n">8</span>Where to go next</h2>
+        <ul>
+          <li>The pack's own account of itself — <a href="../../policies/bloomberg/README.md">policies/bloomberg/README.md</a>.</li>
+          <li>The rules themselves — <a href="../../policies/bloomberg/policy.rego">policy.rego</a>.</li>
+          <li>Writing a pack of your own — <a href="../policy-authoring.md">policy-authoring.md</a>, which starts from Rego itself.</li>
+          <li>The full verb surface this decision travels through — <a href="../core/reference.md">core/reference.md</a>.</li>
+        </ul>
+      </section>
+
+      <footer>
+        <a href="../../README.md">kx.opa</a>
+        <a href="../install.md">install.md</a>
+        <a href="../core/reference.md">core/reference.md</a>
+        <a href="../policy-authoring.md">policy-authoring.md</a>
+      </footer>
+
+    </main>
+  </div>
+</div>
+</body>
+</html>

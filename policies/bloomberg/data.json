@@ -1,0 +1,29 @@
+{
+  "kx": {
+    "entitlements": {
+      "bloomberg": {
+        "_comment": "GENERATED -- do not hand-edit; regenerated from the dev tree, not from here. This is the B-PIPE FH USERSENTITLEMENTS shape: the standalone feed handler's snapshot, re-keyed from the Bloomberg userID to the KDB-X subject. A running host REPLACES the users subtree with .kx.opa.core.setData on the FH's update callback, so what is committed here is only the last-known-good starting point.",
+        "_never_decided_on": "IP. Product decision 2026-06-29: the field is carried so an audit record can name the address the entitlement was issued against, and no rule references it. bloomberg_test.rego and tests/bpipe.q both pin that.",
+        "_eid_catalogue": {
+          "14005": "NASDAQ Level 1 (the survey's worked example, cited from Bloomberg fact sheets)",
+          "14006": "NASDAQ Level 2 (paired example -- a separate EID from the same source)",
+          "39491": "NYSE TAQ -- service level",
+          "39492": "NYSE TAQ -- field level: BID/ASK depth (field-level granularity IS an EID, not a separate predicate engine)",
+          "55001": "OPRA Composite -- synthetic for this fixture",
+          "70123": "Reference data -- issuer master (non-realtime)",
+          "61234": "Real-Time -- a hypothetical venue's live stream (synthetic pair, paired with 61235)",
+          "61235": "Delayed -- the same venue's delayed stream (synthetic pair, paired with 61234)"
+        },
+        "users": {
+          "alice": {"userID":"\\\\KX\\USER1","permissionedEIDs":[14005,14006,39491,39492,70123],"valid":true,"IP":"172.17.0.6","received":"2026-09-08T10:33:33.344901880Z"},
+          "bob": {"userID":"\\\\KX\\USER2","permissionedEIDs":[14005,39491,70123],"valid":true,"IP":"172.17.0.5","received":"2026-09-08T10:33:33.344901880Z"},
+          "carol": {"userID":"\\\\KX\\USER3","permissionedEIDs":[],"valid":false,"IP":"172.17.0.4","received":"2026-09-08T10:33:33.344901880Z"},
+          "dave": {"userID":"\\\\KX\\USER4","permissionedEIDs":[14005,70123],"valid":true,"IP":"172.17.0.2","received":"2026-09-08T10:33:33.344901880Z"},
+          "erin": {"userID":"\\\\KX\\USER5","permissionedEIDs":[14005,14006,39491],"valid":false,"IP":"172.17.0.3","received":"2026-09-08T10:33:33.344901880Z"},
+          "agent_research_001": {"userID":"\\\\KX\\AGENT1","permissionedEIDs":[14005],"valid":true,"IP":"10.20.30.40","received":"2026-09-08T10:33:33.344901880Z"},
+          "\\\\KX\\USER6": {"userID":"\\\\KX\\USER6","permissionedEIDs":[39491,39492,55001],"valid":true,"IP":"192.168.1.77","received":"2026-09-08T10:33:33.344901880Z"}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+# The catalog entry for kx.opa.core, the conda package q-kx-opa. KX's module index reads it to list the
+# module on the developer centre. One entry per package: q-kx-opa-auth has its own, in ../auth/. Both come
+# from public/recipe/recipe.yaml at one version, so set source.version in both when you stamp the
+# CHANGELOG for a release. The platforms are the recipe's for q-kx-opa.
+name: q-kx-opa
+description: >-
+  In-process OPA (Rego) policy evaluation for KDB-X: kx.opa.core asks Rego for a decision from any q
+  process, through a native binding to Open Policy Agent.
+homepage: https://github.com/KxSystems/kx-opa/tree/main/docs
+namespace: kx.opa.core
+
+source:
+  repo: https://github.com/KxSystems/kx-opa
+  version: 0.1.0
+  path: modules/kx/opa/core
+
+license: Apache-2.0
+
+maintainers:
+  - github: KxSystems
+
+platforms:
+  - linux
+  - linux-arm
+  - mac-arm
+
+compatibility:
+  kdbx: ">=5.0.0"

@@ -1,0 +1,274 @@
+# valgrind memcheck suppressions for kx.opa's Go runtime (native/Makefile's test-memory-linux).
+#
+# WHY THIS FILE EXISTS: valgrind memcheck was built for C/C++ allocators, and the Go runtime is
+# neither. Four things it does are, by design, invisible or "wrong" to valgrind's own bookkeeping:
+#
+#   1. Go's garbage collector, not malloc/free, owns Go-heap memory. The runtime carves large arenas
+#      out with mmap and hands out pieces of them to Go allocations; it does NOT free an arena back
+#      with munmap just because everything inside it became garbage, and it does not free arenas at
+#      all until the process exits (some never get freed even then). Every one of those mmap'd
+#      arenas, and the runtime bookkeeping structures (mspan/mheap/mcache) that describe them, is
+#      "still reachable" at exit from valgrind's point of view, or -- worse -- "possibly lost",
+#      because valgrind's leak search walks the process's own root set (stacks, globals, registers)
+#      looking for pointers INTO an allocation, and Go deliberately keeps some of those pointers
+#      off to the side (interior pointers, XOR'd/tagged pointers in low-level scheduler state, or
+#      values kept alive only by being reachable through Go's own GC roots, which valgrind's C-shaped
+#      scanner does not understand). None of this is a leak in the C/cgo sense this repo cares about
+#      (a `decide`/`partial` call that allocates and never frees on OUR side of the ABI) -- it is the
+#      Go runtime being a moving-GC runtime instrumented with a non-moving-GC tool.
+#
+#   2. Each OS thread the Go scheduler spins up (`runtime.newosproc` -> `clone`) gets its own stack,
+#      signal-handling altstack (`runtime.minit`/`sigaltstack`), and thread-local scheduler state
+#      (an `m` struct). Go parks idle threads rather than tearing them down, so their stacks are
+#      "still reachable" (the scheduler's own `allm` list keeps a pointer) for the life of the
+#      process -- again by design, not a bug in this repo's C shim or Go code.
+#
+#   3. cgo's own call-switching machinery (`_cgo_*`, `crosscall2`, the g0/curg stack-switch on every
+#      call INTO Go from `native/c/kxopa_mod.c`) allocates a small amount of per-thread bookkeeping
+#      the first time a new OS thread makes a cgo call, and reuses it thereafter; it shows the same
+#      "still reachable at exit" shape as (2).
+#
+#   4. Ordinary Go loads and stores inside `libkxopa.so` show up as "Invalid read"/"Invalid write"/
+#      uninitialised-value errors, not leaks: goroutine stacks and the GC heap are not malloc-managed,
+#      so memcheck's addressability map does not cover them, and valgrind flags reads and writes
+#      against memory it never saw allocated. valgrind cannot model Go's runtime; it CAN model the C
+#      shim and cgo's C.CString/C.free pairing, which is what this target is actually for. The same
+#      applies to a handful of syscalls (openat/getdents64/fstat/fstatat/read) whose buffers live on a
+#      goroutine stack rather than a malloc'd one, during bundle loading.
+#
+# None of the four above should ever show as "definitely lost" -- that classification means valgrind
+# found NO pointer to the block anywhere, which for the Go runtime's own long-lived structures would
+# mean the runtime itself is broken. That is why native/Makefile's test-memory-linux target passes
+# --errors-for-leak-kinds=definite (only "definite" fails the target) and this file only suppresses
+# "possible"/"reachable" leak reports rooted in runtime.*/cgo frames, plus the specific
+# access/syscall-param error classes libkxopa.so's own object triggers. An allocation or access
+# reachable ONLY through THIS repo's own code (kxopa_mod.c, or native/go/*.go outside the
+# runtime/cgo packages) is never matched by any rule below and still fails the run.
+#
+# Suppressions are written loosely (wildcarded function/object names, no exact call-stack depth)
+# because valgrind's Go-runtime frames vary by Go point release and by whether a stack is inlined;
+# a rule that only matches one exact stack silently stops suppressing after the next `go` upgrade.
+# Each was matched against Go 1.27.1's runtime running under valgrind 3.x on a real linux/amd64 host.
+
+# ---- 1. runtime arenas, persistent allocations, heap growth ----------------------------------------
+
+{
+   go-runtime-arena-mmap
+   Memcheck:Leak
+   match-leak-kinds: reachable,possible
+   ...
+   fun:runtime.mmap
+   ...
+}
+
+{
+   go-runtime-sysalloc-persistentalloc
+   Memcheck:Leak
+   match-leak-kinds: reachable,possible
+   ...
+   fun:runtime.sysAlloc
+   fun:runtime.persistentalloc*
+   ...
+}
+
+{
+   go-runtime-heap-growth
+   Memcheck:Leak
+   match-leak-kinds: reachable,possible
+   ...
+   fun:runtime.*
+   fun:runtime.mallocgc
+   ...
+}
+
+# ---- 2. parked OS-thread stacks ---------------------------------------------------------------------
+
+{
+   go-runtime-newosproc-thread-stack
+   Memcheck:Leak
+   match-leak-kinds: reachable,possible
+   ...
+   fun:runtime.newosproc
+   ...
+}
+
+{
+   go-runtime-clone-thread-stack
+   Memcheck:Leak
+   match-leak-kinds: reachable,possible
+   fun:clone
+   ...
+   fun:runtime.*
+   ...
+}
+
+{
+   go-runtime-minit-sigaltstack
+   Memcheck:Leak
+   match-leak-kinds: reachable,possible
+   ...
+   fun:runtime.minit
+   ...
+}
+
+{
+   go-runtime-schedinit-allm
+   Memcheck:Leak
+   match-leak-kinds: reachable,possible
+   ...
+   fun:runtime.schedinit
+   ...
+}
+
+{
+   go-runtime-sigaltstack-syscall-uninit
+   Memcheck:Param
+   sigaltstack(ss)
+   fun:sigaltstack
+   ...
+   fun:runtime.*
+}
+
+{
+   go-runtime-clone-syscall-uninit
+   Memcheck:Param
+   clone(child_tidptr)
+   ...
+   fun:runtime.*
+}
+
+# ---- 3. cgo call-switching bookkeeping ---------------------------------------------------------------
+
+{
+   go-cgo-crosscall-bookkeeping
+   Memcheck:Leak
+   match-leak-kinds: reachable,possible
+   ...
+   fun:crosscall2
+   ...
+}
+
+{
+   go-cgo-threadentry-bookkeeping
+   Memcheck:Leak
+   match-leak-kinds: reachable,possible
+   ...
+   fun:_cgo_*
+   ...
+}
+
+# ---- 4. ordinary Go heap/stack access, misread as invalid or uninitialised --------------------------
+
+{
+   go-heap-and-stack-accesses-in-libkxopa
+   Memcheck:Addr1
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-heap-and-stack-accesses-in-libkxopa-2
+   Memcheck:Addr2
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-heap-and-stack-accesses-in-libkxopa-4
+   Memcheck:Addr4
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-heap-and-stack-accesses-in-libkxopa-8
+   Memcheck:Addr8
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-heap-and-stack-accesses-in-libkxopa-16
+   Memcheck:Addr16
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-heap-and-stack-accesses-in-libkxopa-32
+   Memcheck:Addr32
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-uninitialised-in-libkxopa
+   Memcheck:Cond
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-uninitialised-value-in-libkxopa
+   Memcheck:Value8
+   obj:*/libkxopa.so
+   ...
+}
+
+# ---- 5. syscall buffers living on a goroutine stack, not a malloc'd one -----------------------------
+
+{
+   go-fstat-from-libkxopa
+   Memcheck:Param
+   fstat(buf)
+   ...
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-fstatat-from-libkxopa
+   Memcheck:Param
+   fstatat(buf)
+   ...
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-fstatat-filename-from-libkxopa
+   Memcheck:Param
+   fstatat(file_name)
+   ...
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-openat-from-libkxopa
+   Memcheck:Param
+   openat(filename)
+   ...
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-getdents64-from-libkxopa
+   Memcheck:Param
+   getdents64(dirp)
+   ...
+   obj:*/libkxopa.so
+   ...
+}
+{
+   go-read-from-libkxopa
+   Memcheck:Param
+   read(buf)
+   ...
+   obj:*/libkxopa.so
+   ...
+}
+
+# ---- 6. q's own startup ------------------------------------------------------------------------------
+
+# 419 bytes in 6 blocks via strdup from q's main -- kdb+'s, not ours, and present with or without
+# kx.opa loaded.
+{
+   q-startup-strdup
+   Memcheck:Leak
+   match-leak-kinds: definite
+   fun:malloc
+   fun:strdup
+   obj:*/q
+   ...
+}

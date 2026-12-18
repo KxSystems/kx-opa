@@ -1,0 +1,15 @@
+.DS_Store
+*.swp
+*~
+
+# Native build outputs — rebuild via `make -C native install` (see native/.gitignore for the rest)
+native/lib/
+modules/kx/opa/native/
+
+# rattler-build output
+recipe/output/
+
+# Python tooling
+__pycache__/
+.venv/
+*.egg-info/

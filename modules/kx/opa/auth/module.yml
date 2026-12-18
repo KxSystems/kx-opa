@@ -1,0 +1,29 @@
+# The catalog entry for kx.opa.auth, the conda package q-kx-opa-auth. KX's module index reads it to list
+# the module on the developer centre. One entry per package: q-kx-opa has its own, in ../core/. Both come
+# from public/recipe/recipe.yaml at one version, so set source.version in both when you stamp the
+# CHANGELOG for a release. q-kx-opa-auth is q only (noarch), but it installs only where q-kx-opa, which it
+# needs, is built, so it lists q-kx-opa's platforms.
+name: q-kx-opa-auth
+description: >-
+  kx.opa.auth plugs kx.opa.core's in-process Rego engine into kx.auth's authorization seam as a policy
+  provider: capability from kx.rbac, the rest from a Rego pack.
+homepage: https://github.com/KxSystems/kx-opa/tree/main/docs
+namespace: kx.opa.auth
+
+source:
+  repo: https://github.com/KxSystems/kx-opa
+  version: 0.1.0
+  path: modules/kx/opa/auth
+
+license: Apache-2.0
+
+maintainers:
+  - github: KxSystems
+
+platforms:
+  - linux
+  - linux-arm
+  - mac-arm
+
+compatibility:
+  kdbx: ">=5.0.0"

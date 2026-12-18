@@ -1,0 +1,7 @@
+{
+  "revision": "kx-opa-bloomberg-0.1.0",
+  "roots": [
+    "kx/entitlements/bloomberg",
+    "kx/entitlements/bloomberg_test"
+  ]
+}

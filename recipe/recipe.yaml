@@ -1,0 +1,146 @@
+# rattler-build recipe for the kx.opa modules: two conda packages, one q module each, built and released
+# together at one version.
+#   q-kx-opa       kx.opa.core and the kx.opa.native binary module it loads, per platform
+#   q-kx-opa-auth  kx.opa.auth, the provider for kx.auth's seam: q only (noarch), needs q-kx-opa
+#   rattler-build build -r recipe -c conda-forge -c kx --target-platform osx-arm64   (from public/)
+# q-kx-opa's build is `make -C native install INSTALL_DIR=$PREFIX/lib/q/mod`, the dev loop with a different
+# destination. Go and cgo come from conda-forge, and k.h is a pinned source below. The Go modules are
+# downloaded during the build, and only as go.sum pins them: -mod=readonly stops the build changing go.mod or
+# go.sum, and GOSUMDB stays on.
+# No activation scripts and no QPATH: point QPATH at $CONDA_PREFIX/lib/q/mod yourself, as for every module.
+# q-kx-opa stays the first output: CI looks the next version up by the first output's package name.
+context:
+  # The version comes from the tag (module/X.Y.Z, or X.Y.ZrcN for module/X.Y.Z-rc.N), which CI resolves.
+  version: ${{ env.get("PKG_VERSION", default="0.0.0") }}
+
+recipe:
+  name: kx-opa
+  version: ${{ version }}
+
+source:
+  - path: ..
+    filter:
+      exclude:
+        - recipe/**
+        - modules/kx/opa/native/**
+        - native/lib/**
+        - native/c/k.h
+        - .git/**
+  # q's k.h, pinned (KxSystems/kdb at its last change to k.h, 2025-10-08), so the build doesn't fetch it.
+  - url: https://raw.githubusercontent.com/KxSystems/kdb/d1e34430725ae3468e1e6e009c43540440947897/c/c/k.h
+    sha256: 7da364e03c053942ab35ea52da28c6fe75dda69aba6dc25fbd7503e42a72209a
+    file_name: k.h
+    target_directory: native/c
+
+outputs:
+  - package:
+      name: q-kx-opa
+      version: ${{ version }}
+
+    build:
+      number: 0
+      # The platforms the Go and cgo build is released for: linux-64, linux-aarch64 and osx-arm64. Windows is
+      # out. public/modules/kx/opa/core/module.yml lists the same ones.
+      skip:
+        - not ((linux and x86_64) or (linux and aarch64) or (osx and arm64))
+      # libkxopa.so ships INSIDE this package, beside the module .so, and is found through its own
+      # @loader_path install name (see native/README.md). The overlinking check resolves DSO paths against
+      # the prefix and cannot follow a loader-relative name, so it reports the package's own library as an
+      # external link -- twice, once for the ID line of libkxopa.so itself. Allowlist the one name rather
+      # than turn the check off, so a genuinely missing DSO is still reported.
+      dynamic_linking:
+        missing_dso_allowlist:
+          - "@loader_path/libkxopa.so"
+      script:
+        - export GOMODCACHE="$SRC_DIR/.gomodcache" GOCACHE="$SRC_DIR/.gocache" GOFLAGS=-mod=readonly GOTOOLCHAIN=local
+        - make -C native install INSTALL_DIR="$PREFIX/lib/q/mod"
+        # `make install` installs kx.opa.auth too, for the dev loop. It ships in q-kx-opa-auth, below.
+        - rm -rf "$PREFIX/lib/q/mod/kx/opa/auth"
+        # The Go modules and toolchain linked in are the ones THIRD_PARTY_NOTICES records.
+        - native/check-third-party-notices.sh "$PREFIX/lib/q/mod/kx/opa/native/libkxopa.so" THIRD_PARTY_NOTICES LICENSE
+
+    requirements:
+      build:
+        - ${{ compiler("c") }}
+        - make
+        # Exactly the toolchain THIRD_PARTY_NOTICES records, and CI's GO_VERSION: the build's notices check
+        # fails any other. An open floor let the linux-64 solve pick go-cgo 1.13.5, the one build with no gcc pin.
+        - go-cgo ==1.27.5
+      run:
+        # kx.opa.core logs through kx.log: a hard dependency, resolved off the module path.
+        # q-kx-log brings q-kx-printf, which kx.log loads. kx.log follows semver, so any 1.x is compatible
+        # and a 2.x (which may change createLog) is not. setup-kx-log.sh tests against 1.0.0.
+        - q-kx-log >=1.0.0,<2
+
+    tests:
+      # The shipped layout: the q wrapper, the kx.opa.native binary module (init.<platform>.so, which the
+      # framework resolves for `use`kx.opa.native``), and the Go c-shared lib beside it. <platform> is the
+      # module framework's id (OS l/m/w + CPU i/a + 64), NOT .z.o's l64/m64 -- so the glob covers li64,
+      # la64 and ma64 without the recipe having to know which runner built it.
+      - script:
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/README.md
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/LICENSE
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/THIRD_PARTY_NOTICES
+        # The SBOM `make install` writes from the built binary: this package's version, and the Go modules linked in.
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/sbom.cdx.json
+        - |
+          grep -q '"version": "${{ version }}"' ${PREFIX}/lib/q/mod/kx/opa/sbom.cdx.json
+        - grep -q 'pkg:golang/github.com/open-policy-agent/opa@' ${PREFIX}/lib/q/mod/kx/opa/sbom.cdx.json
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/core/init.q
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/core/README.md
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/native/libkxopa.so
+        - ls ${PREFIX}/lib/q/mod/kx/opa/native/init.*64.so
+        # kx.opa.auth is q-kx-opa-auth's, never this package's.
+        - test ! -e ${PREFIX}/lib/q/mod/kx/opa/auth
+
+    about:
+      summary: In-process OPA (Rego) policy evaluation for KDB-X
+      description: |
+        kx.opa.core embeds Open Policy Agent's Rego engine directly inside a q process via a native
+        binary module, so a policy decision is an in-process call rather than a network round trip.
+        q-kx-opa-auth plugs it into kx.auth's decision seam as a policy provider.
+      license: Apache-2.0
+      license_file: LICENSE
+      homepage: https://github.com/KxSystems/kx-opa
+      repository: https://github.com/KxSystems/kx-opa
+
+  - package:
+      name: q-kx-opa-auth
+      version: ${{ version }}
+
+    build:
+      number: 0
+      # q only, so one package serves every platform q-kx-opa is built for. A noarch output still builds on
+      # every platform's runner, so the skip keeps it to one, build-mamba-l64. It installs only where q-kx-opa
+      # does, so public/modules/kx/opa/auth/module.yml lists q-kx-opa's platforms.
+      noarch: generic
+      skip:
+        - not (linux and x86_64)
+      script:
+        - mkdir -p "$PREFIX/lib/q/mod/kx/opa/auth"
+        - cp modules/kx/opa/auth/init.q modules/kx/opa/auth/README.md "$PREFIX/lib/q/mod/kx/opa/auth/"
+
+    requirements:
+      run:
+        # kx.opa.auth loads kx.opa.core with `use` at load time, and nothing else from this repo. The same
+        # version, at any build: an exact pin (pin_subpackage) would also pin q-kx-opa's per-platform build
+        # string, which only the platform that built this package has. kx.rbac is optional: it's resolved
+        # by name at decision time, and only for cfg`capability=`rbac.
+        - q-kx-opa ==${{ version }}
+
+    tests:
+      - script:
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/auth/init.q
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/auth/README.md
+        # The run requirement brought kx.opa.core.
+        - test -f ${PREFIX}/lib/q/mod/kx/opa/core/init.q
+
+    about:
+      summary: kx.opa.core as a policy provider behind kx.auth's authorization seam
+      description: |
+        kx.opa.auth plugs kx.opa.core's in-process Rego engine into kx.auth's decision seam: one
+        policy function that asks kx.rbac for capability, when the host has it, and a Rego pack for the rest.
+      license: Apache-2.0
+      license_file: LICENSE
+      homepage: https://github.com/KxSystems/kx-opa
+      repository: https://github.com/KxSystems/kx-opa

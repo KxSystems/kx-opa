@@ -1,0 +1,7 @@
+# Build outputs (rebuild via `make`)
+lib/
+# Vendored at build time from KxSystems/kdb
+c/k.h
+go/*.h
+# Go build cruft
+*.o
